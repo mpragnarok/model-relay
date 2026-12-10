@@ -145,7 +145,7 @@ function resolveProviderRetry(raw, base) {
   if (raw.enabled === false) return null
   const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : d)
   return {
-    attempts: Math.min(30, Math.floor(num(raw.attempts, base.attempts))),
+    attempts: wholeAttempts(num(raw.attempts, base.attempts)),
     delayMs: Math.min(300000, num(raw.delayMs, base.delayMs)),
     backoff: Math.min(4, Math.max(1, num(raw.backoff, base.backoff))),
     maxDelayMs: Math.min(300000, num(raw.maxDelayMs, base.maxDelayMs)),
@@ -253,6 +253,11 @@ function isRoutedRequest(method, url) {
   return method === 'POST' && /^\/v1\/messages(?:\/|\?|$)/.test(String(url || ''))
 }
 
+// Whole attempts, capped at 30. A fraction in (0,1) rounds up to 1: flooring it to 0 would silently mean "retry forever".
+function wholeAttempts(n) {
+  return Math.min(30, n > 0 ? Math.max(1, Math.floor(n)) : 0)
+}
+
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504, 529])
 
 function parseRetryCfg(raw) {
@@ -260,7 +265,7 @@ function parseRetryCfg(raw) {
   const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : d)
   return {
     enabled: r.enabled !== false, // the global switch: false means no provider is ever retried
-    attempts: Math.min(30, Math.floor(num(r.attempts, 3))), // 0 = unlimited: keep retrying until it answers
+    attempts: wholeAttempts(num(r.attempts, 3)), // 0 = unlimited: keep retrying until it answers
     delayMs: Math.min(60000, num(r.delayMs, 2000)),
     backoff: Math.min(4, Math.max(1, num(r.backoff, 2))),
     maxDelayMs: Math.min(300000, num(r.maxDelayMs, 10000)),
@@ -505,12 +510,17 @@ function toolSearchRestorer() {
   })
 }
 
-function stripCache(v) {
-  if (Array.isArray(v)) v.forEach(stripCache)
-  else if (v && typeof v === 'object') {
-    delete v.cache_control
-    Object.values(v).forEach(stripCache)
-  }
+function dropCache(o) {
+  if (o && typeof o === 'object' && !Array.isArray(o)) delete o.cache_control
+}
+
+// Only the block-level places Anthropic reads cache_control from; never tool_use.input or input_schema.
+function stripCache(j) {
+  const blocks = (v) => (Array.isArray(v) ? v : []).forEach(dropCache)
+  blocks(j.system)
+  blocks(j.tools)
+  if (!Array.isArray(j.messages)) return
+  for (const m of j.messages) if (m && typeof m === 'object') blocks(m.content)
 }
 
 function rewriteBody(bodyBuf, opts = {}) {

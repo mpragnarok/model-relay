@@ -74,7 +74,10 @@ function ping(provider, limitMs = LIMIT_MS) {
       up = lib.request({ hostname: u.hostname, port: u.port || (u.protocol === 'http:' ? 80 : 443), path: L.upstreamPath(provider.url, '/v1/messages'), method: 'POST', headers }, (res) => {
         const status = res.statusCode || 0
         res.on('error', () => done(status, verdict(status, ''))) // also the reset that destroying it below causes
-        if (status >= 200 && status < 300) return res.once('data', () => done(status, 'ok'))
+        if (status >= 200 && status < 300) {
+          res.once('data', () => done(status, 'ok'))
+          return res.once('end', () => done(status, 'ok')) // a 200 with no body at all
+        }
         const ch = []
         res.on('data', (c) => ch.push(c))
         res.on('end', () => {

@@ -78,3 +78,17 @@ test('a key that cannot go into a header is an answer, not a crash, and is not q
   assert.strictEqual(r.verdict, 'error')
   assert.ok(!JSON.stringify(r).includes('SECRET'), JSON.stringify(r))
 })
+
+test('a 200 with an empty body is ok at once, not a 15 second timeout', async (t) => {
+  const url = await upstream(t, (req, res) => {
+    req.resume()
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end() // no byte at all
+    })
+  })
+  const r = await P.ping(provider(url), 3000)
+  assert.strictEqual(r.verdict, 'ok')
+  assert.strictEqual(r.status, 200)
+  assert.ok(r.firstByteMs < 2000, `took ${r.firstByteMs}ms`)
+})
