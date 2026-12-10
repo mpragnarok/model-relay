@@ -38,3 +38,22 @@ test('stripCacheControl clears system, message blocks and tools, but not tool_us
   assert.strictEqual(out.messages[0].content[0].input.cache_control, 'keep-me')
   assert.deepStrictEqual(out.tools[0].input_schema.properties.cache_control, { type: 'string' })
 })
+
+test('retry.attempts above 30 is capped at 30, in the global and the per-provider setting', () => {
+  assert.strictEqual(L.parseCfg({ ...prov(), retry: { attempts: 99 } }).retry.attempts, 30)
+  assert.strictEqual(L.parseCfg({ ...prov({ retry: { attempts: 99 } }) }).providers.glm.retryCfg.attempts, 30)
+})
+
+test('failover.cooldownMs: a negative value uses the 10 minute default, 0 is raised to a minute, big values are capped at 2 hours', () => {
+  const cd = (v) => L.parseCfg({ ...prov(), failover: { cooldownMs: v } }).cooldownMs
+  assert.strictEqual(cd(-5), 600000)
+  assert.strictEqual(cd(0), 60000)
+  assert.strictEqual(cd(9e9), 7200000)
+})
+
+test('idleTimeoutMs: 0 or a negative value uses the 5 minute default, small values are raised to a second', () => {
+  const idle = (v) => L.parseCfg({ ...prov(), idleTimeoutMs: v }).idleTimeoutMs
+  assert.strictEqual(idle(0), 300000)
+  assert.strictEqual(idle(-1), 300000)
+  assert.strictEqual(idle(5), 1000)
+})

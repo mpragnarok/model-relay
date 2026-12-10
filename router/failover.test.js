@@ -75,7 +75,7 @@ test('decide() follows the first link of the chain while Claude is out', () => {
 const listen = (server) => new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)))
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-async function startRouter(t, { chain, retryFailover, fallbackOff = false }) {
+async function startRouter(t, { chain, retryFailover, fallbackOff = false, failoverEnabled = true }) {
   const hits = { first: 0, second: 0, claude: 0 }
   const mk = (key, status) => http.createServer((req, res) => {
     req.resume()
@@ -98,7 +98,7 @@ async function startRouter(t, { chain, retryFailover, fallbackOff = false }) {
     format: 2,
     port,
     claudeUrl: `http://127.0.0.1:${pc}`,
-    failover: { enabled: true, chain },
+    failover: { enabled: failoverEnabled, chain },
     retry: { attempts: 1, delayMs: 10, maxDelayMs: 10, failover: retryFailover },
     providers: {
       one: { baseUrl: `http://127.0.0.1:${p1}`, token: 'a', model: 'one-model', ...(fallbackOff ? { fallback: false } : {}) },
@@ -145,6 +145,13 @@ test('end to end: without the fallthrough switch the failure is returned as befo
   const r = await ask(port, 'one-model')
   assert.strictEqual(r.status, 503)
   assert.strictEqual(hits.second, 0)
+})
+
+test('end to end: retry.failover does nothing while failover.enabled is false (the README says it needs both)', async (t) => {
+  const { port, hits } = await startRouter(t, { chain: ['one', 'two'], retryFailover: true, failoverEnabled: false })
+  const r = await ask(port, 'one-model')
+  assert.strictEqual(r.status, 503)
+  assert.strictEqual(hits.second, 0, 'the next provider is never tried')
 })
 
 test('end to end: fallback: false on a provider keeps the failure with that provider', async (t) => {
